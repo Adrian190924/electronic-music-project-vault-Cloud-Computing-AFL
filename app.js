@@ -1,15 +1,13 @@
 // 1. IMPORT FIREBASE SDKs
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
 import { getDatabase, ref, push, onValue, remove, update } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, sendEmailVerification } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
 
 // 2. FIREBASE CONFIGURATION (Replace with your new project keys)
 const firebaseConfig = {
     apiKey: "AIzaSyCuR303iEZ9XFgGI1LHXVk5xp_ev4rVqZ8",
     authDomain: "electronicmusicprojectvault.firebaseapp.com",
-    
-    // IMPORTANT: Include your regional URL (e.g., asia-southeast1 or asia-southeast2)
-    databaseURL: "https://electronicmusicprojectvault-default-rtdb.asia-southeast1.firebasedatabase.app/", 
-    
+    databaseURL: "https://electronicmusicprojectvault-default-rtdb.asia-southeast1.firebasedatabase.app/",   
     projectId: "electronicmusicprojectvault",
     storageBucket: "electronicmusicprojectvault.firebasestorage.app",
     messagingSenderId: "542486475722",
@@ -19,44 +17,117 @@ const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 const database = getDatabase(app);
+const auth = getAuth(app);
 const vaultRef = ref(database, 'music_projects');
 
 // DOM Elements
-const titleInput = document.getElementById("track-title");
-const bpmInput = document.getElementById("target-bpm");
-const genreInput = document.getElementById("track-genre");
-const synthInput = document.getElementById("synth-preset");
-const statusInput = document.getElementById("track-status");
-const addBtn = document.getElementById("add-btn");
-const trackList = document.getElementById("track-list");
+const authSection = document.getElementById("auth-section");
+const vaultSection = document.getElementById("vault-section");
+const authMessage = document.getElementById("auth-message");
+const userDisplay = document.getElementById("user-display");
 
 // ==========================================
-// C - CREATE: Add data to Firebase
+// AUTHENTICATION LOGIC
 // ==========================================
-addBtn.addEventListener("click", () => {
-    if (!titleInput.value || !bpmInput.value) {
+
+// Register User
+document.getElementById("register-btn").addEventListener("click", () => {
+    const email = document.getElementById("reg-email").value;
+    const password = document.getElementById("reg-password").value;
+
+    if (!email || !password) {
+        authMessage.innerText = "Please enter both an email and a password.";
+        return;
+    }
+
+    authMessage.style.color = "#58a6ff"; 
+    authMessage.innerText = "Registering studio access..."; 
+
+    createUserWithEmailAndPassword(auth, email, password)
+        .then((userCredential) => {
+            // THE WEBMAILER FEATURE
+            sendEmailVerification(userCredential.user).then(() => {
+                console.log("Verification email sent to:", userCredential.user.email);
+                authMessage.style.color = "#2ea043"; // Green success color
+                authMessage.innerText = "Success! Please check your email inbox to verify your account.";
+            });
+        })
+        .catch((error) => {
+            console.error("Firebase Error:", error);
+            authMessage.style.color = "#da3633"; 
+            authMessage.innerText = "Error: " + error.message;
+        });
+});
+
+// Log In User
+document.getElementById("login-btn").addEventListener("click", () => {
+    const email = document.getElementById("login-email").value;
+    const password = document.getElementById("login-password").value;
+    
+    authMessage.style.color = "#58a6ff";
+    authMessage.innerText = "Authenticating...";
+
+    signInWithEmailAndPassword(auth, email, password)
+        .catch((error) => { 
+            authMessage.style.color = "#da3633";
+            authMessage.innerText = "Login Failed: " + error.message; 
+        });
+});
+
+// Log Out User
+document.getElementById("logout-btn").addEventListener("click", () => {
+    signOut(auth).then(() => {
+        document.getElementById("login-password").value = "";
+        document.getElementById("reg-password").value = "";
+    });
+});
+
+// Auth State Listener (Controls UI Visibility automatically)
+onAuthStateChanged(auth, (user) => {
+    if (user) {
+        // User is signed in: Show Vault, Hide Login
+        authSection.style.display = "none";
+        vaultSection.style.display = "block";
+        userDisplay.innerText = "Producer: " + user.email;
+        authMessage.innerText = "";
+    } else {
+        // User is signed out: Show Login, Hide Vault
+        authSection.style.display = "block";
+        vaultSection.style.display = "none";
+        userDisplay.innerText = "";
+    }
+});
+
+// ==========================================
+// 6. VAULT CRUD LOGIC
+// ==========================================
+
+// CREATE
+document.getElementById("add-btn").addEventListener("click", () => {
+    const title = document.getElementById("track-title").value;
+    const bpm = document.getElementById("target-bpm").value;
+    
+    if (!title || !bpm) {
         alert("Track Title and BPM are required!");
         return;
     }
 
     push(vaultRef, {
-        title: titleInput.value,
-        bpm: bpmInput.value,
-        genre: genreInput.value,
-        synth: synthInput.value || "TBD",
-        status: statusInput.value
+        title: title,
+        bpm: bpm,
+        genre: document.getElementById("track-genre").value,
+        synth: document.getElementById("synth-preset").value || "TBD",
+        status: document.getElementById("track-status").value
     }).then(() => {
-        // Clear the input fields after successfully saving
-        titleInput.value = "";
-        bpmInput.value = "";
-        synthInput.value = "";
+        document.getElementById("track-title").value = "";
+        document.getElementById("target-bpm").value = "";
+        document.getElementById("synth-preset").value = "";
     });
 });
 
-// ==========================================
-// R - READ: Listen for real-time updates
-// ==========================================
+// READ
 onValue(vaultRef, (snapshot) => {
+    const trackList = document.getElementById("track-list");
     trackList.innerHTML = ""; 
     const data = snapshot.val();
 
@@ -90,27 +161,17 @@ onValue(vaultRef, (snapshot) => {
     }
 });
 
-// ==========================================
-// U - UPDATE: Modify existing data
-// ==========================================
-// Note: We attach these to the 'window' object so the HTML buttons can access them from this module
+// UPDATE
 window.updateTrack = function(id, oldStatus) {
     const newStatus = prompt("Update Project Status (e.g., Mixing, Mastering, Finished):", oldStatus);
-    
     if (newStatus !== null && newStatus.trim() !== "") {
-        const specificTrackRef = ref(database, 'music_projects/' + id);
-        update(specificTrackRef, {
-            status: newStatus
-        });
+        update(ref(database, 'music_projects/' + id), { status: newStatus });
     }
 };
 
-// ==========================================
-// D - DELETE: Remove data from Firebase
-// ==========================================
+// DELETE
 window.deleteTrack = function(id) {
-    if (confirm("Are you sure you want to delete this track from the vault? This cannot be undone!")) {
-        const specificTrackRef = ref(database, 'music_projects/' + id);
-        remove(specificTrackRef);
+    if (confirm("Delete this track from the vault? This cannot be undone!")) {
+        remove(ref(database, 'music_projects/' + id));
     }
 };
